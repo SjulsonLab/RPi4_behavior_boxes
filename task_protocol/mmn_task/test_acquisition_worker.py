@@ -65,6 +65,8 @@ def test_picamera2_writes_sensor_nanoseconds_and_closes(monkeypatch, tmp_path, p
     monkeypatch.setenv('XAUTHORITY', '/tmp/test-camera-auth')
 
     class Camera:
+        camera_controls = {}
+
         def __init__(self, camera_num=0):
             pass
 
@@ -102,7 +104,7 @@ def test_picamera2_writes_sensor_nanoseconds_and_closes(monkeypatch, tmp_path, p
     monkeypatch.setitem(sys.modules, 'picamera2.outputs', SimpleNamespace(FileOutput=lambda filename: SimpleNamespace(path=Path(filename))))
     result = record_camera(
         {'backend': 'picamera2', 'output_dir': str(tmp_path), 'preview': preview_backend is not None,
-         'preview_backend': preview_backend or 'qt'}, stop,
+         'preview_backend': preview_backend or 'qt', 'camera_warmup_s': 0}, stop,
         lambda info: stop.set(),
     )
     with (tmp_path / 'frames.csv').open() as output:

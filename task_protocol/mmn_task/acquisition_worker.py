@@ -7,12 +7,67 @@ recording waits for frames in the output file; preview waits for a camera frame.
 import csv
 import io
 import json
+import math
 import os
 import signal
 import sys
 import time
 from pathlib import Path
 from threading import Event, Thread
+
+
+def _camera_warmup_seconds(config):
+    """Return interruptible warm-up seconds, matching the reference V3 camera scripts."""
+    default = 2.0 if config.get('backend', 'picamera2') == 'picamera2' else 0.0
+    seconds = float(config.get('camera_warmup_s', default))
+    if not math.isfinite(seconds) or seconds < 0:
+        raise ValueError('camera_warmup_s must be finite and nonnegative')
+    return seconds
+
+
+def _configure_picamera2(camera, config, preview_only=False):
+    """Apply the working matt-behavior V3 manual-focus settings before camera start.
+
+    The installed working preview and recording scripts both use
+    LensPosition=32 and AfMode.Manual. Missing optional focus controls on
+    fixed-focus cameras are left alone unless a position was explicitly set.
+    """
+    control_values = {'FrameRate': config.get('framerate', 30)}
+    available = camera.camera_controls
+    key = 'preview_lens_position' if preview_only else 'lens_position'
+    position = config.get(key, 32.0)
+    focus = {'focus_mode': 'camera_default', 'lens_position': None}
+    if position is not None:
+        position = float(position)
+        if not math.isfinite(position) or position < 0:
+            raise ValueError('{} must be finite and nonnegative, or None'.format(key))
+        if 'AfMode' in available and 'LensPosition' in available:
+            minimum, maximum = available['LensPosition'][:2]
+            if not float(minimum) <= position <= float(maximum):
+                raise ValueError('{}={} is outside this camera range {}..{}'.format(
+                    key, position, minimum, maximum))
+            from libcamera import controls
+            control_values.update(AfMode=controls.AfModeEnum.Manual, LensPosition=position)
+            focus.update(focus_mode='manual', lens_position=position)
+        elif key in config:
+            raise ValueError('{} requires a camera with AfMode and LensPosition controls; '
+                             'use None for fixed-focus cameras'.format(key))
+    if not preview_only and 'AeExposureMode' in available:
+        from libcamera import controls
+        control_values['AeExposureMode'] = controls.AeExposureModeEnum.Normal
+    camera.configure(camera.create_video_configuration(
+        main={'size': tuple(config.get('resolution', (640, 480)))}, controls=control_values,
+    ))
+    return focus
+
+
+def _lock_picamera2_exposure(camera, config):
+    """Match the reference recording's AE/AWB lock after its two-second warm-up."""
+    if not config.get('lock_exposure_after_warmup', True):
+        return
+    values = {name: False for name in ('AeEnable', 'AwbEnable') if name in camera.camera_controls}
+    if values:
+        camera.set_controls(values)
 
 
 def _prepare_preview_environment(config):
@@ -58,14 +113,21 @@ def preview_camera(config, stop, ready):
     resolution = tuple(config.get('resolution', (640, 480)))
     fps = config.get('framerate', 30)
     backend = config.get('backend', 'picamera2')
+    warmup_s = _camera_warmup_seconds(dict(config, backend=backend))
+    focus = {}
+    actual_lens_position = None
     try:
         if backend == 'picamera2':
             from picamera2 import Picamera2
             camera = Picamera2(camera_num=config.get('camera_num', 0))
-            camera.configure(camera.create_video_configuration(
-                main={'size': resolution}, controls={'FrameRate': fps},
-            ))
-            camera.pre_callback = lambda request: first_frame.set()
+            focus = _configure_picamera2(camera, config, preview_only=True)
+
+            def on_frame(request):
+                nonlocal actual_lens_position
+                actual_lens_position = request.get_metadata().get('LensPosition', actual_lens_position)
+                first_frame.set()
+
+            camera.pre_callback = on_frame
             _start_camera_preview(camera, config)
             preview_started = True
             camera.start()
@@ -74,6 +136,8 @@ def preview_camera(config, stop, ready):
                 pass
             if not first_frame.is_set():
                 return {'preview_only': True, 'frame_received': False}
+            if stop.wait(warmup_s):
+                return {'preview_only': True, 'frame_received': True}
         elif backend == 'picamera':
             from picamera import PiCamera
             camera = PiCamera(resolution=resolution, framerate=fps,
@@ -86,7 +150,8 @@ def preview_camera(config, stop, ready):
             raise ValueError('Camera backend must be picamera or picamera2')
         mode = config.get('preview_backend', 'qt')
         ready({'timestamp': time.time(), 'preview_backend': mode,
-               'display': None if mode == 'drm' else config.get('preview_display', ':0')})
+               'display': None if mode == 'drm' else config.get('preview_display', ':0'),
+               'actual_lens_position': actual_lens_position, **focus})
         stop.wait()
     finally:
         try:
@@ -99,7 +164,7 @@ def preview_camera(config, stop, ready):
             finally:
                 if camera is not None:
                     camera.close()
-    return {'preview_only': True}
+    return {'preview_only': True, 'actual_lens_position': actual_lens_position, **focus}
 
 
 def record_camera(config, stop, ready):
@@ -119,12 +184,15 @@ def record_camera(config, stop, ready):
     bitrate = config.get('bitrate', 2000000)
     backend = config.get('backend', 'picamera')
     config = dict(config, backend=backend)
+    warmup_s = _camera_warmup_seconds(config)
     count = 0
     previous_sensor_time = None
     started = False
     camera = None
     callback_errors = []
     preview_started = False
+    focus = {}
+    actual_lens_position = None
     if config.get('preview', False):
         _prepare_preview_environment(config)
     with (directory / 'frames.csv').open('x', newline='') as timestamps:
@@ -158,15 +226,15 @@ def record_camera(config, stop, ready):
                 from picamera2.encoders import H264Encoder
                 from picamera2.outputs import FileOutput
                 camera = Picamera2(camera_num=config.get('camera_num', 0))
-                camera.configure(camera.create_video_configuration(
-                    main={'size': resolution}, controls={'FrameRate': fps}
-                ))
+                focus = _configure_picamera2(camera, config)
                 if config.get('preview', False):
                     _start_camera_preview(camera, config)
                     preview_started = True
 
                 def on_frame(request):
+                    nonlocal actual_lens_position
                     data = request.get_metadata()
+                    actual_lens_position = data.get('LensPosition', actual_lens_position)
                     append_frame(data.get('SensorTimestamp'), 'ns', data.get('FrameDuration', ''))
 
                 camera.pre_callback = on_frame
@@ -200,9 +268,14 @@ def record_camera(config, stop, ready):
                 raise ValueError('Camera backend must be picamera or picamera2')
 
             announced = False
+            warmup_end = time.monotonic() + warmup_s
             while not stop.is_set():
-                if not announced and count and video_path.exists() and video_path.stat().st_size:
-                    ready({'timestamp': time.time(), 'pid': os.getpid(), 'frame_count': count})
+                if (not announced and count and video_path.exists() and video_path.stat().st_size
+                        and time.monotonic() >= warmup_end):
+                    if backend == 'picamera2':
+                        _lock_picamera2_exposure(camera, config)
+                    ready({'timestamp': time.time(), 'pid': os.getpid(), 'frame_count': count,
+                           'actual_lens_position': actual_lens_position, **focus})
                     announced = True
                 if not stop.is_set():
                     wait_for_camera()
@@ -226,7 +299,8 @@ def record_camera(config, stop, ready):
                     timestamps.flush()
     if callback_errors:
         raise RuntimeError('Camera timestamp recording failed: {}'.format(callback_errors[0]))
-    return {'frame_count': count, 'video_file': str(video_path)}
+    return {'frame_count': count, 'video_file': str(video_path),
+            'actual_lens_position': actual_lens_position, **focus}
 
 
 def record_treadmill(config, stop, ready):

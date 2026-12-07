@@ -313,6 +313,39 @@ encoder can drop frames. Monotonic clocks on separate Pis cannot be compared
 directly. Wall-clock comparison requires synchronized clocks; these software
 timestamps do not establish hardware synchronization with electrophysiology.
 
+### V3 camera focus and warm-up
+
+MMN now applies the manual focus settings used by `matt-behavior` instead of
+leaving the V3 lens at its driver default. The working startup path calls
+[`preview_v3_camera.py`](https://github.com/SjulsonLab/RPi4_behavior_boxes/blob/35a870f/video_acquisition/preview_v3_camera.py)
+for adjustment, then `start_acquisition_picamera2.sh`, whose active recording
+command runs
+[`start_acquisition_v3_camera_fast.py`](https://github.com/SjulsonLab/RPi4_behavior_boxes/blob/35a870f/video_acquisition/start_acquisition_v3_camera_fast.py).
+The installed working preview and recording scripts on this rig both use
+manual lens position `32.0` (the GitHub preview example uses `10.0`). MMN
+follows the installed values in both phases:
+
+| Setting in a `camera_nodes` entry | Default | Applied during |
+| --- | --- | --- |
+| `preview_lens_position` | `32.0` | Adjustment preview, with `AfMode.Manual` |
+| `lens_position` | `32.0` | Recording and its live preview, with `AfMode.Manual` |
+| `camera_warmup_s` | `2.0` | Before preview/recording is reported ready |
+| `lock_exposure_after_warmup` | `True` | Disable auto exposure and white balance after recording warm-up |
+
+Both focus settings are sent before the respective camera starts, so closing
+adjustment with Ctrl+C does not leave the recording lens at its driver default.
+The worker logs the requested manual focus and saves both the requested lens
+position and the sensor-reported `actual_lens_position` in its ready/result
+metadata. Recording warm-up frames are saved; the timed spontaneous period
+starts after recording readiness, as before.
+
+These defaults also apply to an older `session_info.py` that lacks the new
+fields. To tune focus, add or edit `preview_lens_position` and `lens_position`
+inside its camera entry. Set them to the same value if you want identical
+focus for adjustment and recording. Lens positions must fit the camera's
+advertised range. For a fixed-focus camera, defaults leave unsupported focus
+controls alone; use `None` for explicitly configured lens positions.
+
 To check camera SSH/library availability and locate existing treadmill files
 without starting recording, run this on the stimulus Pi:
 

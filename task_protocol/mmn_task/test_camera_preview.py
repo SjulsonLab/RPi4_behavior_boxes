@@ -17,6 +17,8 @@ def test_preview_waits_for_frame_then_stops_camera_without_recording(monkeypatch
     calls = []
 
     class Camera:
+        camera_controls = {}
+
         def __init__(self, camera_num):
             calls.append('open')
 
@@ -38,7 +40,7 @@ def test_preview_waits_for_frame_then_stops_camera_without_recording(monkeypatch
             if cancel_before_frame:
                 stop.set()
             else:
-                self.pre_callback(object())
+                self.pre_callback(SimpleNamespace(get_metadata=lambda: {}))
 
         def stop(self):
             calls.append('stop')
@@ -64,11 +66,13 @@ def test_preview_waits_for_frame_then_stops_camera_without_recording(monkeypatch
 
     config = {'backend': 'picamera2', 'preview_display': ':1',
               'preview_xauthority': '/tmp/camera-desktop-auth', 'output_dir': str(tmp_path),
-              'preview_backend': preview_backend}
+              'preview_backend': preview_backend, 'camera_warmup_s': 0}
     if cancel_before_frame:
         assert preview_camera(config, stop, ready) == {'preview_only': True, 'frame_received': False}
     else:
-        assert preview_camera(config, stop, ready) == {'preview_only': True}
+        result = preview_camera(config, stop, ready)
+        assert result['preview_only'] is True
+        assert result['lens_position'] is None
     assert calls[-3:] == ['stop', 'stop_preview', 'close']
     assert ('ready' in calls) is not cancel_before_frame
     assert list(tmp_path.iterdir()) == []
@@ -80,6 +84,8 @@ def test_preview_failure_still_releases_camera(monkeypatch):
     closed = []
 
     class Camera:
+        camera_controls = {}
+
         def __init__(self, **kwargs):
             pass
 
@@ -160,6 +166,7 @@ def log(event):
     with Path(os.environ['MMN_PREVIEW_TEST_TRACE']).open('a') as output:
         output.write(event + '\\n')
 class Picamera2:
+    camera_controls = {}
     def __init__(self, camera_num=0): log('open')
     def create_video_configuration(self, **kwargs): return kwargs
     def configure(self, config): pass
@@ -169,7 +176,7 @@ class Picamera2:
         log('preview')
     def start(self):
         log('start')
-        self.pre_callback(object())
+        self.pre_callback(SimpleNamespace(get_metadata=lambda: {}))
     def stop(self): log('stop')
     def stop_preview(self): log('stop_preview')
     def close(self): log('close')
@@ -182,7 +189,7 @@ class Picamera2:
     directory = tmp_path / 'session' / 'video' / 'cam0'
     worker = RecordingWorker('cam0', {
         'kind': 'preview', 'backend': 'picamera2', 'transport': 'local', 'preview_display': ':1',
-        'preview_backend': preview_backend,
+        'preview_backend': preview_backend, 'camera_warmup_s': 0,
     }, directory, 2, 2, sys.executable)
     try:
         worker.start()

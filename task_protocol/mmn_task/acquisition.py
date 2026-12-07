@@ -165,6 +165,10 @@ class RecordingWorker:
                 self.errors.append(message)
                 raise RuntimeError(message)
         self.check_health()
+        if self.info['ready'].get('focus_mode') == 'manual':
+            print('{} {}: manual focus, lens position {}'.format(
+                self.name, 'preview' if self.config['kind'] == 'preview' else 'recording',
+                self.info['ready']['lens_position']), flush=True)
 
     def check_health(self):
         """Raise RuntimeError if a started recorder has exited unexpectedly."""
