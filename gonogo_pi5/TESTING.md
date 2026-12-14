@@ -45,17 +45,21 @@ python -m compileall -q gonogo_pi5 go_nogo_firstrule.py go_nogo_reversal.py
 The adapter unit tests use fake display, audio, reward, and video services. They
 must not access GPIO, play physical audio, or open a display.
 
-## 4. Smoke-test task construction with fake services
+## 4. Run fake-service task-flow tests
 
-After the task dependencies are installed, construct both first-rule and
-reversal task objects with a `Pi5BehaviorBox` backed entirely by fakes. Verify
-that both begin in `standby`, and exercise Go and NoGo transitions while
-recording fake display/audio/reward calls. Confirm trial-state timings and data
-against the existing Pi 4 behavior before connecting physical services.
+After the task dependencies are installed, run the automated test suite from
+the branch checkout:
 
-This test is not yet automated in this WIP. The first attempted smoke check in
-the current development environment could not import the task classes because
-`transitions` is not installed there.
+```sh
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+The fake-service task-flow tests instantiate both task classes with a
+`Pi5BehaviorBox`, drive Go/NoGo transitions and lick events, and check cue
+selection, reward decisions, false-alarm handling, and return to `standby`.
+They replace state timeouts with explicit test transitions, so they do not
+validate real trial timing. They must not access GPIO, play physical audio, or
+open a display.
 
 ## 5. Validate VStim suite services independently on the Pi 5
 
