@@ -33,9 +33,17 @@ def test_output_enable_requires_validated_polarity_and_approval():
     assert config.vacuum_enabled is True
 
 
-@pytest.mark.parametrize("level", [None, -1, 2, "high"])
+def test_unconfigured_active_level_stays_disabled_even_when_bench_approved():
+    """Treat None as an unconfigured level that can never enable an output."""
+    config = OutputSafetyConfig(19, None, 25, None, bench_approved=True)
+
+    assert config.reward_enabled is False
+    assert config.vacuum_enabled is False
+
+
+@pytest.mark.parametrize("level", [-1, 2, "high"])
 def test_invalid_active_level_never_enables_output(level):
-    """Reject active-level values outside BCM logic levels 0 and 1."""
+    """Reject configured active levels outside BCM logic levels 0 and 1."""
     with pytest.raises(ValueError):
         OutputSafetyConfig(19, level, 25, None, bench_approved=True)
 
