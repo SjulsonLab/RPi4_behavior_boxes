@@ -1,6 +1,8 @@
 import unittest
+import threading
+from unittest.mock import patch
 
-from gonogo_pi5.adapters import Pi5BehaviorBox
+from gonogo_pi5.adapters import AsyncAudioOutput, Pi5BehaviorBox
 from gonogo_pi5.stimulus_config import DEFAULT_CONFIG
 
 
@@ -70,6 +72,30 @@ class Pi5BehaviorBoxTests(unittest.TestCase):
     def test_missing_service_method_fails_closed(self):
         with self.assertRaises(TypeError):
             Pi5BehaviorBox(FakePump(), object(), self.audio, self.video)
+
+    def test_preloaded_blocking_audio_play_runs_outside_task_callback(self):
+        release = threading.Event()
+        started = threading.Event()
+
+        class BlockingAudio:
+            def play(self, clip_name):
+                started.set()
+                release.wait(timeout=2)
+                return clip_name
+
+            def close(self):
+                pass
+
+        output = AsyncAudioOutput(BlockingAudio())
+        try:
+            future = output.play("buzz")
+            self.assertTrue(started.wait(timeout=1))
+            self.assertFalse(future.done())
+            self.assertTrue(future.running())
+        finally:
+            release.set()
+            output.close()
+        self.assertEqual(future.result(), "buzz")
 
 
 if __name__ == "__main__":
