@@ -90,3 +90,27 @@ def test_monitor_rejects_unknown_command_without_losing_request_id(tmp_path):
     finally:
         server.close()
         thread.join(timeout=2)
+
+
+def test_controller_preserves_request_id_when_runtime_status_contains_same_key():
+    """Keep the protocol request ID authoritative over runtime status fields."""
+    runtime = FakeRuntime()
+    runtime.status = lambda: {"state": "idle", "request_id": "runtime-value"}
+    response = TaskController(runtime).handle({
+        "schema_version": 1, "request_id": "client-value", "command": "status",
+    })
+
+    assert response["request_id"] == "client-value"
+
+
+def test_controller_rejects_malformed_request_id_and_command():
+    """Reject missing IDs and unhashable commands with a structured response."""
+    controller = TaskController(FakeRuntime())
+    missing_id = controller.handle({"schema_version": 1, "command": "status"})
+    malformed = controller.handle({
+        "schema_version": 1, "request_id": "bad-command", "command": [],
+    })
+
+    assert missing_id["ok"] is False
+    assert malformed["ok"] is False
+    assert malformed["request_id"] == "bad-command"
