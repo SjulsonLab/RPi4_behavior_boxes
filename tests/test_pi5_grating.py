@@ -1,8 +1,9 @@
 """Numerical contracts for the Pi 5 streaming grating renderer."""
 
 import numpy as np
+import threading
 
-from gonogo_pi5.grating import GratingGeometry, GratingRenderer
+from gonogo_pi5.grating import GratingGeometry, GratingRenderer, KmsGratingPresenter
 from gonogo_pi5.stimulus_config import DEFAULT_CONFIG
 
 
@@ -60,3 +61,31 @@ def test_renderer_reports_actual_quantized_temporal_frequency():
     assert result.actual_temporal_frequency_hz > 0
     assert result.actual_temporal_frequency_hz <= 2.0
     assert result.frames == 179
+
+
+def test_kms_presenter_submits_all_frames_without_blocking_task_callback():
+    """Submit suite frame objects asynchronously in monotonically numbered order."""
+    completed = threading.Event()
+
+    class FakeBackend:
+        def __init__(self):
+            self.frames = []
+
+        def present_sequence(self, frames):
+            self.frames.extend(frames)
+            completed.set()
+
+    backend = FakeBackend()
+    presenter = KmsGratingPresenter(
+        GratingRenderer(8, 6, 60.0, GratingGeometry(15.5, 8.72, 16.0)),
+        backend,
+        lambda index, payload: (index, payload),
+    )
+
+    description = presenter.present_grating(DEFAULT_CONFIG.go)
+
+    assert description.frames == 180
+    assert completed.wait(timeout=2)
+    assert [item[0] for item in backend.frames] == list(range(180))
+    assert backend.frames[0][1].shape == (6, 8, 2)
+    assert presenter.error is None
