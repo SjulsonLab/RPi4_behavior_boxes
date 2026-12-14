@@ -1,0 +1,107 @@
+"""Adapter contracts bridging the legacy Go/NoGo state machine to Pi 5 services.
+
+The Pi 5 VStim suite currently documents KMS natural-image presentation as
+validated, while its drifting-grating planner is not connected to the KMS
+runner.  This module therefore accepts the suite-backed service implementations
+from the deployment application instead of claiming that an unvalidated grating
+path is ready for animal sessions.
+"""
+
+from collections import deque
+
+from .stimulus_config import DEFAULT_CONFIG, StimulusConfig
+
+
+class GratingStimulusPort:
+    """Legacy ``show_grating`` surface backed by an injected KMS presenter."""
+
+    def __init__(self, spec, presenter):
+        self.gratings = [spec]
+        self._presenter = presenter
+
+    def show_grating(self, _grating):
+        """Ask the injected Pi 5 renderer to present this grating sequence."""
+        return self._presenter.present_grating(self.gratings[0])
+
+    def close(self):
+        """Stop presentation if supported by the injected renderer."""
+        stop = getattr(self._presenter, "stop", None)
+        if stop is not None:
+            stop()
+
+
+class AudioCuePort:
+    """Legacy ``on``/``off`` surface for a persistent preloaded audio stream."""
+
+    def __init__(self, clip_name, audio_output):
+        self.clip_name = clip_name
+        self._audio_output = audio_output
+
+    def on(self):
+        """Play a clip already loaded by the VStim audio backend."""
+        return self._audio_output.play(self.clip_name)
+
+    def off(self):
+        """Stop the currently playing cue when the backend supports stopping."""
+        stop = getattr(self._audio_output, "stop", None)
+        if stop is not None:
+            stop()
+
+    def close(self):
+        """Audio stream ownership stays with the session-level backend."""
+        self.off()
+
+
+class Pi5BehaviorBox:
+    """Expose the small legacy box interface required by Go/NoGo task classes.
+
+    Parameters are suite-owned adapters: ``display`` implements
+    ``present_grating(spec)``; ``audio`` implements ``play(clip_name)``; and
+    ``pump`` implements ``reward(port, duration, interval, count)``. The owner
+    remains responsible for configuring actual Pi 5 GPIO, KMS and audio
+    services using its validated rig profile.
+    """
+
+    def __init__(
+        self,
+        pump,
+        display,
+        audio,
+        video,
+        stimulus_config=DEFAULT_CONFIG,
+    ):
+        if not isinstance(stimulus_config, StimulusConfig):
+            raise TypeError("stimulus_config must be a StimulusConfig")
+        for name, service, methods in (
+            ("pump", pump, ("reward",)),
+            ("display", display, ("present_grating",)),
+            ("audio", audio, ("play",)),
+            ("video", video, ("start", "stop")),
+        ):
+            missing = [method for method in methods if not callable(getattr(service, method, None))]
+            if missing:
+                raise TypeError(f"{name} service must implement: {', '.join(missing)}")
+
+        self.pump = pump
+        self.treadmill = False
+        self.event_list = deque()
+        self.visualstim_go = GratingStimulusPort(stimulus_config.go, display)
+        self.visualstim_nogo = GratingStimulusPort(stimulus_config.nogo, display)
+        self.sound1 = AudioCuePort(stimulus_config.go_audio, audio)
+        self.sound2 = AudioCuePort(stimulus_config.nogo_audio, audio)
+        self._video = video
+
+    def video_start(self):
+        """Start suite-owned camera/session recording when configured."""
+        return self._video.start()
+
+    def video_stop(self):
+        """Stop suite-owned camera/session recording when configured."""
+        return self._video.stop()
+
+    def close(self):
+        """Silence cues and close the display sequence during task cleanup."""
+        self.sound1.off()
+        self.sound2.off()
+        self.visualstim_go.close()
+        self.visualstim_nogo.close()

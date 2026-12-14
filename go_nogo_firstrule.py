@@ -33,7 +33,11 @@ logging.config.dictConfig(
 )
 # all modules above this line will have logging disabled
 
-import behavbox_DT
+def _make_default_box(session_info):
+    """Create the legacy Pi 4 box only when no box was injected."""
+    from behavbox_DT import BehavBox
+
+    return BehavBox(session_info)
 
 # adding timing capability to the state machine
 @add_state_features(Timeout)
@@ -247,7 +251,7 @@ class go_nogo_firstrule(object):
         self.punishment_iti_length = self.session_info["punishment_iti_length"]  # in seconds
 
         # Reuse an existing box when switching task rules within one session.
-        self.box = kwargs.get("box") or behavbox_DT.BehavBox(self.session_info)
+        self.box = kwargs.get("box") or _make_default_box(self.session_info)
 
         # pump class is for reward delivery
         self.pump = self.box.pump
