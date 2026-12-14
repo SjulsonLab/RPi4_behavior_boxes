@@ -21,14 +21,26 @@ class TaskController:
         self._lock = threading.RLock()
 
     def handle(self, request):
-        """Return a JSON-compatible response preserving schema and request ID."""
+        """Handle a schema-v1 mapping and return a response mapping.
+
+        A valid request includes a non-empty string request_id and one of the
+        string commands status/start/stop/abort. The response always echoes
+        the input request_id; runtime status must be a JSON-compatible dict.
+        """
         request_id = request.get("request_id") if isinstance(request, dict) else None
         response = {"schema_version": 1, "request_id": request_id, "ok": False}
-        if not isinstance(request, dict) or request.get("schema_version") != 1:
+        if (
+            not isinstance(request, dict)
+            or type(request.get("schema_version")) is not int
+            or request["schema_version"] != 1
+        ):
             response["error"] = "schema_version must be 1"
             return response
+        if not isinstance(request_id, str) or not request_id:
+            response["error"] = "request_id must be a non-empty string"
+            return response
         command = request.get("command")
-        if command not in {"status", "start", "stop", "abort"}:
+        if not isinstance(command, str) or command not in {"status", "start", "stop", "abort"}:
             response["error"] = "unsupported command"
             return response
         with self._lock:
@@ -36,7 +48,11 @@ class TaskController:
                 if command != "status":
                     getattr(self.runtime, command)()
                 status = self.runtime.status()
+                if not isinstance(status, dict):
+                    raise TypeError("runtime.status() must return a dictionary")
                 response.update(status)
+                response["schema_version"] = 1
+                response["request_id"] = request_id
                 response["ok"] = True
             except Exception as error:  # Surface failures without killing the socket loop.
                 response["error"] = f"{type(error).__name__}: {error}"
