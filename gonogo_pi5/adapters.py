@@ -8,8 +8,47 @@ path is ready for animal sessions.
 """
 
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+import threading
 
 from .stimulus_config import DEFAULT_CONFIG, StimulusConfig
+
+
+class AsyncAudioOutput:
+    """Run the VStim suite's blocking preloaded audio play() off the task thread."""
+
+    def __init__(self, audio_output):
+        """Wrap an output with play(str clip_name) and close() methods.
+
+        Return None. The wrapper serializes clips on one worker thread.
+        """
+        if not callable(getattr(audio_output, "play", None)):
+            raise TypeError("audio_output must implement play(clip_name)")
+        if not callable(getattr(audio_output, "close", None)):
+            raise TypeError("audio_output must implement close()")
+        self._audio_output = audio_output
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pi5-audio")
+        self._lock = threading.Lock()
+        self._closed = False
+
+    def play(self, clip_name):
+        """Queue one preloaded str clip name and return Future without waiting."""
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("audio output is closed")
+            return self._executor.submit(self._audio_output.play, clip_name)
+
+    def close(self):
+        """Wait for queued playback to finish, then close the session audio service.
+
+        Return None. A blocking clip can make this method wait for its duration.
+        """
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+        self._executor.shutdown(wait=True, cancel_futures=False)
+        self._audio_output.close()
 
 
 class GratingStimulusPort:

@@ -5,6 +5,7 @@ retain the legacy RPG units until the Pi 5 KMS renderer adapter is validated.
 """
 
 from dataclasses import dataclass
+from math import isfinite
 
 
 PRELOADED_AUDIO_CLIPS = frozenset({"beep", "buzz", "white_noise"})
@@ -36,15 +37,19 @@ class StimulusConfig:
     nogo_audio: str = "white_noise"
 
     def __post_init__(self):
+        """Validate positive finite timing/frequencies and finite angles in degrees."""
         for name in ("go_duration_s", "nogo_duration_s"):
-            if getattr(self, name) <= 0:
+            value = getattr(self, name)
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be greater than zero")
         for name in ("go_spatial_frequency", "nogo_spatial_frequency",
                      "go_temporal_frequency_hz", "nogo_temporal_frequency_hz"):
-            if getattr(self, name) <= 0:
+            value = getattr(self, name)
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be greater than zero")
         for name in ("go_angle_deg", "nogo_angle_deg"):
-            if not 0 <= getattr(self, name) < 360:
+            value = getattr(self, name)
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not isfinite(value) or not 0 <= value < 360:
                 raise ValueError(f"{name} must be in [0, 360)")
         for name in ("go_audio", "nogo_audio"):
             clip = getattr(self, name)

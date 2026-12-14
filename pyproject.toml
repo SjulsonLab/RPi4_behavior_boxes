@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rpi5-gonogo-compat"
+version = "0.1.0"
+description = "Pi 5 compatibility and runtime support for the Go/NoGo tasks"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "colorama>=0.4.6",
+    "icecream>=2.1",
+    "numpy>=2.0",
+    "transitions>=0.9.2",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[tool.setuptools]
+packages = ["gonogo_pi5"]
+py-modules = ["go_nogo_firstrule", "go_nogo_reversal"]

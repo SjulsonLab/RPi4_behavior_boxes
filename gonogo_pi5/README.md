@@ -1,52 +1,56 @@
 # Go/NoGo Pi 5 compatibility layer
 
-**Status: WIP; not ready for animal sessions.** See [TESTING.md](TESTING.md) for the staged validation plan.
+**Status: pre-bench software; not ready for animal sessions.** The Pi 4
+checkout and task branch remain unchanged.
 
-This package begins a Pi 5 port while retaining the current Go/NoGo task logic
-and drifting gratings. It does not import or modify the Pi 4 GPIO backend when
-an injected box is supplied. The original `go_nogo` branch remains the working
-Pi 4 version; this work lives on `pi5-gonogo`.
+## Preserved stimuli
 
-## Preserved cues
+The task retains 3 second drifting gratings: Go at 90 degrees and NoGo at 180
+degrees, each at 0.1 cycles/degree and requested 2 Hz. Audio mapping is confirmed
+as Go=`buzz` and NoGo=`white_noise`, loaded from the Pi 5 VStim suite.
 
-Defaults match `visual_stimuli/vstest.py`:
+`GratingRenderer` uses the legacy integer pixel shift rule and lazily produces
+RGB565 frames. Because the integer shift may quantize the requested drift rate,
+`describe()` reports the realized rate and frame count for the session record.
+`KmsGratingPresenter` submits one frame at a time. Its injected frame factory
+must build the `DisplaySequenceFrame` type from the exact installed VStim suite
+version; do not guess its event and photodiode metadata fields.
 
-| Cue | Duration | Angle | Spatial frequency | Temporal frequency |
-|---|---:|---:|---:|---:|
-| Go | 3 s | 90° | 0.1 | 2 Hz |
-| NoGo | 3 s | 180° | 0.1 | 2 Hz |
+## Runtime boundaries
 
-`StimulusConfig` lets the deployment set cue names and timings. The initial
-mapping is Go=`buzz`, NoGo=`white_noise`, using the clip names in the VStim
-suite. Confirm this mapping and calibrate sound level/onset against the existing
-rig before using it with animals. The `beep` clip is available as an alternative.
+`Pi5BehaviorBox` injects display, audio, reward and video services into the
+existing task classes. Wrap the suite's blocking audio `play()` service in
+`AsyncAudioOutput` so a 3 second clip does not block a task state transition.
+`MonitorServer` provides a separate Unix JSON v1 process endpoint for status,
+start, stop and abort. Monitor requests do not own trial timing or scientific
+data; those remain task-owned.
 
-## Adapter boundary
+`ProcessTaskRuntime` owns monitor lifecycle callbacks and writes the latest
+session state atomically to a JSON artifact. Those callbacks still need to be
+composed with the lab's full task runner and validated hardware services.
 
-`Pi5BehaviorBox` accepts four deployment-owned services:
+Wrap the real pump with `SafetyGatedPump` and an `OutputSafetyConfig` before
+passing it to `Pi5BehaviorBox`. Missing pin, active logic level, or explicit
+bench approval blocks the reward/vacuum call. This gate does not initialize
+GPIO or choose any wire mapping. The legacy task asks for six short reward
+pulses. The lab must confirm the pulse pattern against Pi 5 hardware, pin
+assignment, polarity and delivered volume before approving the config. Camera
+recording and session data paths also require a rig-specific service adapter.
 
-- `display.present_grating(spec)` bridges grating specifications to the Pi 5
-  display stack;
-- `audio.play(clip_name)` uses the already-preloaded persistent audio stream;
-- `pump.reward(port, duration, interval, count)` drives the existing reward
-  calls;
-- `video.start()` and `video.stop()` own camera/session recording.
+## Setup and checks
 
-This is intentionally a dependency-injection seam. It does not claim to provide
-an untested Pi 5 renderer, GPIO map, reward calibration, or camera setup. Supply
-service implementations from the Pi 5 rig configuration, then pass the box to
-`go_nogo_firstrule(..., box=box)` or `go_nogo_reversal(..., box=box)`. The legacy
-Pi 4 backend is imported only when those classes are constructed without a box.
+Python is constrained to 3.13.x to match the tested Pi 5 runtime. In the branch
+checkout, install task dependencies with `uv sync` and run:
 
-## Current validation status
+```sh
+uv run pytest -q
+uv run python -m compileall -q gonogo_pi5 go_nogo_firstrule.py go_nogo_reversal.py
+```
 
-The VStim suite documents Pi 5 KMS natural-image presentation and preloaded USB
-audio, but says its drifting-grating planner is not yet connected to the current
-KMS runner. Therefore this adapter boundary is not ready for animal-facing use
-until the Pi 5 grating presenter is implemented and visually/timing calibrated.
-The Go/NoGo control loop, task logging and monitor process protocol also still
-need a Pi 5 session runner. No live hardware was available for this port.
+See [TESTING.md](TESTING.md) for adding the local VStim suite checkout to this
+same Python environment.
 
-Use the monitor's documented `unix_json_v1` owner socket for process lifecycle
-and status when adding that runner. Keep the trial state machine as the owner of
-stimulus timing and trial data; monitor telemetry must remain observational.
+The renderer, KMS sequence submission and monitor protocol still need bench
+measurement on the Pi 5. Configure its actual display geometry and check frame
+continuity, visual onset, audio level/onset, lick inputs, reward volume and
+shutdown behavior before any animal run.

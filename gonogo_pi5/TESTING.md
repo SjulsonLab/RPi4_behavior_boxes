@@ -1,102 +1,96 @@
-# Pi 5 Go/NoGo WIP test sequence
+# Pi 5 Go/NoGo staged test plan
 
-This branch is a work in progress. The first checks exercise only the adapter
-contracts. They do not prove that the Go/NoGo task, KMS gratings, reward path,
-or rig-monitor controls work on a Pi 5. Do not use this branch for animal
-sessions.
+This branch is isolated from the working Pi 4 checkout. Its fake-service tests
+do not access GPIO, a display, speakers, or a camera. It is not yet ready for an
+animal session: final display geometry, the KMS frame factory, GPIO polarity,
+reward calibration, camera/session binding, and the launch profile still need
+rig-owner confirmation and bench validation.
 
-## 1. Check out the branch without disturbing the Pi 4 checkout
+## 1. Keep the Pi 4 checkout untouched
 
-Use a separate clone or Git worktree on the Pi 5. Keep the existing Pi 4
-checkout on its current branch.
+Use the separate Pi 5 test clone already created by the lab. From that clone:
 
 ```sh
 git fetch origin
-git switch --track origin/pi5-gonogo
+git switch pi5-gonogo
+git pull --ff-only
+git status --short --branch
 ```
 
-If the branch already exists locally, switch to it instead of creating a second
-tracking branch.
+The existing Pi 4 clone stays on its current branch. Check that the reported
+branch is `pi5-gonogo` before continuing.
 
-## 2. Confirm the Python target
+## 2. Confirm Python and prepare the environment
 
-The VStim suite documents Python `>=3.13,<3.14`. Once connected to the Pi, check
-the interpreter selected by the task environment:
+The verified lab image reported Python 3.13.5. Check the selected interpreter:
 
 ```sh
 python3 --version
 python3.13 --version
 ```
 
-The Go/NoGo repository does not yet declare Python or pin its dependencies. Do
-not assume that a successful run under another interpreter proves the 3.13.5
-runtime is ready. Add and review a reproducible environment before relying on
-this branch.
-
-## 3. Run repository checks on the development machine
-
-From the repository root, in the project environment:
+Install `uv` using the lab's approved method, then create the task environment:
 
 ```sh
-python -m unittest discover -s tests -v
-python -m compileall -q gonogo_pi5 go_nogo_firstrule.py go_nogo_reversal.py
+uv sync
 ```
 
-The adapter unit tests use fake display, audio, reward, and video services. They
-must not access GPIO, play physical audio, or open a display.
-
-## 4. Run fake-service task-flow tests
-
-After the task dependencies are installed, run the automated test suite from
-the branch checkout:
+If using the separate VStim suite checkout for the concrete KMS/audio services,
+install that checkout into this same environment using its local path (on the
+lab Pi, this is normally `~/rpi_vstim_suite`):
 
 ```sh
-.venv/bin/python -m unittest discover -s tests -v
+uv pip install --python .venv/bin/python -e ~/rpi_vstim_suite
 ```
 
-The fake-service task-flow tests instantiate both task classes with a
-`Pi5BehaviorBox`, drive Go/NoGo transitions and lick events, and check cue
-selection, reward decisions, false-alarm handling, and return to `standby`.
-They replace state timeouts with explicit test transitions, so they do not
-validate real trial timing. They must not access GPIO, play physical audio, or
-open a display.
+Do not mix Python environments: the Go/NoGo runner, its task dependencies, and
+the imported VStim service modules must use the same Python 3.13 environment.
 
-## 5. Validate VStim suite services independently on the Pi 5
+## 3. Run fake and numerical checks
 
-Follow the VStim suite's own setup and rig profile. Start with its diagnostics
-and simulated audio pilot; do not start the Go/NoGo task yet. Confirm the suite
-loads the preloaded `beep`, `buzz`, and `white_noise` clips and that the selected
-USB output is the intended device.
+```sh
+uv run pytest -q
+uv run python -m unittest tests.test_pi5_adapters tests.test_stimulus_config -v
+uv run python -m compileall -q gonogo_pi5 go_nogo_firstrule.py go_nogo_reversal.py
+```
 
-## 6. Add and test the missing hardware bindings
+The tests cover preserved grating specifications, lazy frame generation and
+frame count, asynchronous audio calls, output interlocks, runtime state files,
+monitor request IDs/lifecycle, and fake Go/NoGo trials. No real outputs should
+activate during these checks.
 
-Before connecting this task to the rig, implement and fake-test concrete service
-adapters for:
+## 4. Validate the VStim suite separately
 
-- the Pi 5 KMS grating presenter, including the preserved angle, spatial and
-temporal frequency, duration, gray level, and display geometry;
-- lick inputs and reward outputs using the assigned Pi 5 GPIO profile;
-- camera/session recording, if used by this rig;
-- the runner's session data and shutdown behavior.
+In its own documented setup, run the suite doctor and simulated audio pilot.
+Confirm the output device and that `buzz` and `white_noise` are preloaded. The
+Go/NoGo code must use those preloaded clips; it must not read audio from an SD
+card. Then verify the display connector and mode with the suite tools.
 
-The VStim suite currently documents its drifting-grating planner as not yet
-connected to the KMS display runner. This is a hard blocker for visual
-validation: do not substitute natural images or assume the Pi 4 `.dat` files
-work on the Pi 5.
+## 5. Bind the suite services and configure the real rig
 
-## 7. Check monitor compatibility in simulation
+Before opening the task on the rig, supply a version-matched
+`DisplaySequenceFrame` factory for `KmsGratingPresenter`, the approved screen
+width/height/viewing distance, and session-owned KMS/audio services. Confirm
+frame count, actual realized drift rate, visual orientation, and frame
+continuity on the Pi. The current 59.82 Hz example predicts 179 frames and about
+1.93 Hz for the default 2 Hz request under the example geometry; measure using
+the actual viewing distance and screen.
 
-Add the process-side `unix_json_v1` control socket expected by
-`rpi_rig_monitor`. In simulation, verify status, start, stop, abort, request ID
-echoing, and clean terminal-state reporting. Keep monitor telemetry observational
-and verify that it cannot change trial timing or scientific logs.
+Have the hardware owner confirm the exact GPIO map and active levels. Keep the
+reward and vacuum disabled until that is recorded. Then verify lick inputs,
+reward pulse timing/volume, vacuum behavior, audio level/onset, camera timing,
+and emergency cleanup on a no-animal bench. The legacy task requests six short
+reward pulses; check that against the Pi 5 driver before connecting it.
 
-## 8. Run bench checks before animal-facing calibration
+## 6. Exercise the monitor process protocol
 
-With an operator present and no animal connected, validate each output and
-input against the approved rig wiring and profile. Measure visual and acoustic
-onset, audio level at the subject position, lick detection, reward volume, and
-camera timestamps. Confirm the actual Go/NoGo audio mapping with the experimenter;
-the current `buzz`/`white_noise` defaults are provisional. Do not proceed to
-animal sessions until the team accepts these measurements and the task/monitor
-integration results.
+Run the fake-backed Unix JSON v1 tests. Verify `status`, `start`, `stop`, and
+`abort`, response `request_id` echoing, terminal state persistence, and cleanup
+callbacks. The monitor is observational; it must not drive trial timing or
+rewrite scientific session records. The task-specific process launcher must
+compose `ProcessTaskRuntime` with the approved session runner and service
+factories before the GUI can launch a real task.
+
+Only proceed to an animal session after the lab accepts the display/audio
+measurements, GPIO wiring/polarity, reward calibration, session records, and
+monitor integration.
