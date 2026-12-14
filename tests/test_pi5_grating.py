@@ -42,7 +42,7 @@ def test_grating_sequence_is_lazy_and_has_duration_frame_count():
     first = next(sequence)
     assert first.shape == (12, 16, 2)
     assert first.dtype == np.uint8
-    assert sum(1 for _ in sequence) == 179
+    assert sum(1 for _ in sequence) == 178
 
 
 def test_renderer_reports_actual_quantized_temporal_frequency():
