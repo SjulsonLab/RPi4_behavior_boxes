@@ -1,4 +1,5 @@
 import unittest
+import math
 
 from gonogo_pi5.stimulus_config import DEFAULT_CONFIG, StimulusConfig
 
@@ -29,6 +30,17 @@ class StimulusConfigTests(unittest.TestCase):
     def test_rejects_non_positive_duration(self):
         with self.assertRaises(ValueError):
             StimulusConfig(go_duration_s=0)
+
+    def test_rejects_non_finite_timing_and_frequency_values(self):
+        for field in (
+            "go_duration_s",
+            "go_spatial_frequency",
+            "go_temporal_frequency_hz",
+        ):
+            for value in (math.nan, math.inf):
+                with self.subTest(field=field, value=value):
+                    with self.assertRaises(ValueError):
+                        StimulusConfig(**{field: value})
 
 
 if __name__ == "__main__":
