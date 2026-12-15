@@ -1,8 +1,9 @@
 """Tests for translating rendered gratings into the VStim frame contract."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
-
 from gonogo_pi5.vstim_display import make_vstim_frame_factory
 
 
@@ -63,15 +64,15 @@ def test_frame_factory_turns_photodiode_off_after_first_frame():
 )
 def test_frame_factory_encodes_photodiode_state_in_rgb565_payload(frame_index, expected_pixel):
     """Keep the patch pixels consistent with the state sent in stream metadata."""
-    from rpi_vstim.display.photodiode import PhotodiodePatch
-
     factory = make_vstim_frame_factory(
         sequence_id="gonogo-go",
         frame_type=FakeFrame,
         metadata_type=FakeMetadata,
         width_px=3,
         height_px=2,
-        photodiode=PhotodiodePatch("bottom_right", 1, 255, 0),
+        photodiode=SimpleNamespace(
+            corner="bottom_right", size_px=1, on_value=255, off_value=0
+        ),
     )
     payload = np.full((2, 3, 2), 127, dtype=np.uint8)
 
