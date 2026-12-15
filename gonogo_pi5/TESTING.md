@@ -1,10 +1,10 @@
 # Pi 5 Go/NoGo staged test plan
 
 This branch is isolated from the working Pi 4 checkout. Its fake-service tests
-do not access GPIO, a display, speakers, or a camera. It is not yet ready for an
-animal session: final display geometry, the KMS frame factory, GPIO polarity,
-reward calibration, camera/session binding, and the launch profile still need
-rig-owner confirmation and bench validation.
+do not access GPIO, a display, speakers, or a camera. A display-only grating
+smoke is available. It does not launch the task or access other hardware. The
+full task still needs its Pi 5 launcher, audio device, lick inputs, and
+session/camera services before an animal session.
 
 ## 1. Keep the Pi 4 checkout untouched
 
@@ -66,21 +66,28 @@ Confirm the output device and that `buzz` and `white_noise` are preloaded. The
 Go/NoGo code must use those preloaded clips; it must not read audio from an SD
 card. Then verify the display connector and mode with the suite tools.
 
-## 5. Bind the suite services and configure the real rig
+## 5. Run the display-only Go/NoGo grating smoke
 
-Before opening the task on the rig, supply a version-matched
-`DisplaySequenceFrame` factory for `KmsGratingPresenter`, the approved screen
-width/height/viewing distance, and session-owned KMS/audio services. Confirm
-frame count, actual realized drift rate, visual orientation, and frame
-continuity on the Pi. The current 59.82 Hz example predicts 179 frames and about
-1.93 Hz for the default 2 Hz request under the example geometry; measure using
-the actual viewing distance and screen.
+Install the VStim suite into the task environment as described above. The
+profile previously passed configuration validation and the KMS display probe.
+Run one three-second grating directly through the suite's KMS sequence API:
 
-Have the hardware owner confirm the exact GPIO map and active levels. Keep the
-reward and vacuum disabled until that is recorded. Then verify lick inputs,
-reward pulse timing/volume, vacuum behavior, audio level/onset, camera timing,
-and emergency cleanup on a no-animal bench. The legacy task requests six short
-reward pulses; check that against the Pi 5 driver before connecting it.
+```sh
+python -m gonogo_pi5.vstim_display \
+  --config ~/rpi_vstim_suite/config/rigs/pi5_natural_image_demo.example.toml \
+  --stimulus go
+```
+
+Use `--stimulus nogo` for the 180-degree NoGo grating. This display-only smoke
+uses the VStim version-matched frame metadata, opens the stimulus display, and
+does not start audio, GPIO, cameras, or the task state machine. It should
+complete 179 frames at the example 59.82 Hz mode. Measure actual visual onset
+and grating direction on the bench before relying on the stimulus.
+
+The full task runner still requires integration with the approved VStim
+services. A physical audio pilot also requires a detected USB audio adapter and
+speaker. Exercise lick inputs, reward outputs, camera/session binding, and
+emergency cleanup only after the launcher and service wiring are ready.
 
 ## 6. Exercise the monitor process protocol
 
