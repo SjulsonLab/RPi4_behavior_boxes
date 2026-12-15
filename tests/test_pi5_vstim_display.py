@@ -58,6 +58,31 @@ def test_frame_factory_turns_photodiode_off_after_first_frame():
 
 
 @pytest.mark.parametrize(
+    ("frame_index", "expected_pixel"),
+    [(0, b"\xff\xff"), (1, b"\x00\x00")],
+)
+def test_frame_factory_encodes_photodiode_state_in_rgb565_payload(frame_index, expected_pixel):
+    """Keep the patch pixels consistent with the state sent in stream metadata."""
+    from rpi_vstim.display.photodiode import PhotodiodePatch
+
+    factory = make_vstim_frame_factory(
+        sequence_id="gonogo-go",
+        frame_type=FakeFrame,
+        metadata_type=FakeMetadata,
+        width_px=3,
+        height_px=2,
+        photodiode=PhotodiodePatch("bottom_right", 1, 255, 0),
+    )
+    payload = np.full((2, 3, 2), 127, dtype=np.uint8)
+
+    frame = factory(frame_index, payload)
+
+    assert frame.metadata.photodiode_state == ("on" if frame_index == 0 else "off")
+    assert frame.payload[-2:] == expected_pixel
+    assert frame.payload[:2] == payload[0, 0].tobytes()
+
+
+@pytest.mark.parametrize(
     "payload",
     [
         np.zeros((2, 3), dtype=np.uint8),
