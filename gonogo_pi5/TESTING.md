@@ -40,7 +40,8 @@ install that checkout into this same environment using its local path (on the
 lab Pi, this is normally `~/rpi_vstim_suite`):
 
 ```sh
-uv pip install --python .venv/bin/python -e ~/rpi_vstim_suite
+python -m pip install "setuptools>=68"
+python -m pip install --no-build-isolation -e ~/rpi_vstim_suite
 ```
 
 Do not mix Python environments: the Go/NoGo runner, its task dependencies, and
@@ -79,10 +80,10 @@ python -m gonogo_pi5.vstim_display \
 ```
 
 Use `--stimulus nogo` for the 180-degree NoGo grating. This display-only smoke
-uses the VStim version-matched frame metadata, opens the stimulus display, and
-does not start audio, GPIO, cameras, or the task state machine. It should
-complete 179 frames at the example 59.82 Hz mode. Measure actual visual onset
-and grating direction on the bench before relying on the stimulus.
+uses the VStim version-matched frame metadata and photodiode pixels, opens the
+stimulus display, and does not start audio, GPIO, cameras, or the task state
+machine. It should complete 179 frames at the example 59.82 Hz mode. Measure
+actual visual onset and grating direction on the bench before relying on it.
 
 The full task runner still requires integration with the approved VStim
 services. A physical audio pilot also requires a detected USB audio adapter and
