@@ -39,6 +39,7 @@ class FakeSessionTask:
         if self.box.event_list:
             self.box.event_list.pop(0)
             self.box.pump.reward("1", 0.03, 0.01, 6)
+            self.box.pump.reward("vacuum", 0.1, 0.1, 1)
             self.trial_outcome = 1
         else:
             self.trial_outcome = 2
@@ -126,3 +127,31 @@ def test_trial_timeout_runs_session_cleanup():
 
     assert box.video_starts == 1
     assert box.video_stops == 1
+
+
+def test_session_matrix_cli_dispatches_fixed_four_outcome_sequence(monkeypatch, capsys):
+    from gonogo_pi5 import bench
+
+    captured = {}
+
+    def fake_session(**kwargs):
+        captured.update(kwargs)
+        return {"status": "complete", "trial_count": 4, "trials": []}
+
+    monkeypatch.setattr(bench, "run_hardware_bench_session", fake_session)
+    exit_code = bench.main(
+        [
+            "--display-config", "display.toml",
+            "--audio-config", "audio.toml",
+            "--session-matrix",
+            "--record-cameras",
+        ]
+    )
+
+    assert exit_code == 0
+    assert [
+        (trial["stimulus"], trial["simulate_left_lick"])
+        for trial in captured["trial_sequence"]
+    ] == [("go", True), ("go", False), ("nogo", False), ("nogo", True)]
+    assert captured["record_cameras"] is True
+    assert '"trial_count": 4' in capsys.readouterr().out
