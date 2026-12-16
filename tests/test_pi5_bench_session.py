@@ -7,6 +7,7 @@ class FakeVideoBox:
     def __init__(self):
         self.pump = BenchPump()
         self.event_list = []
+        self.display = FakeDisplay()
         self.video_starts = 0
         self.video_stops = 0
 
@@ -17,11 +18,20 @@ class FakeVideoBox:
         self.video_stops += 1
 
 
+class FakeDisplay:
+    def __init__(self):
+        self.stop_count = 0
+
+    def stop(self):
+        self.stop_count += 1
+
+
 class FakeSessionTask:
     def __init__(self, **kwargs):
         self.box = kwargs["box"]
         self.state = "standby"
         self.trial_outcome = 0
+        self.trial_starts = 0
         self.session_starts = 0
         self.session_ends = 0
 
@@ -30,9 +40,13 @@ class FakeSessionTask:
         self.box.video_start()
 
     def go_trial_start(self):
+        assert self.box.display.stop_count == self.trial_starts
+        self.trial_starts += 1
         self.state = "reward_available"
 
     def nogo_trial_start(self):
+        assert self.box.display.stop_count == self.trial_starts
+        self.trial_starts += 1
         self.state = "lick_count"
 
     def run_go(self):
@@ -85,6 +99,7 @@ def test_smoke_session_runs_all_outcomes_with_one_session_lifecycle():
     assert [trial["simulated_left_lick"] for trial in result["trials"]] == [True, False, False, True]
     assert box.video_starts == 1
     assert box.video_stops == 1
+    assert box.display.stop_count == 4
     assert result["pump_requests"] == [("1", 0.03, 0.01, 6), ("vacuum", 0.1, 0.1, 1)]
     assert box.pump.hardware_accessed is False
 
