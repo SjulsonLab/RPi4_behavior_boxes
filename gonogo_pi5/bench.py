@@ -126,11 +126,16 @@ def run_bench_session(
     (``go`` or ``nogo``) and boolean ``simulate_left_lick`` fields. Durations
     and timeout values are seconds. ``on_trial_complete`` optionally receives
     ``(task, trial_result_dict)`` for per-trial diagnostics. Returns a JSON-like
-    mapping with ordered trial outcomes and intercepted pump calls. Session
-    start/stop hooks run once around the whole sequence; no GPIO is opened.
+    mapping with ordered trial outcomes and intercepted pump calls. The display
+    service's ``stop()`` waits for the fixed-duration grating to finish after
+    each trial and before the next trial starts. Session start/stop hooks run
+    once around the whole sequence; no GPIO is opened.
     """
     if not isinstance(getattr(box, "pump", None), BenchPump):
         raise TypeError("bench sessions require BenchPump; physical output drivers are not allowed")
+    display_stop = getattr(getattr(box, "display", None), "stop", None)
+    if not callable(display_stop):
+        raise TypeError("bench sessions require a display service implementing stop()")
     if timeout_s <= 0 or poll_interval_s < 0:
         raise ValueError("timeout_s must be positive and poll_interval_s non-negative")
     if not isinstance(trial_sequence, Sequence) or isinstance(trial_sequence, (str, bytes)):
@@ -176,6 +181,7 @@ def run_bench_session(
                 getattr(task, run_method)()
                 if poll_interval_s:
                     sleep(poll_interval_s)
+            display_stop()
             result = {
                 "trial_index": index,
                 "stimulus": stimulus,

@@ -141,6 +141,7 @@ class Pi5BehaviorBox:
                 raise TypeError(f"{name} service must implement: {', '.join(missing)}")
 
         self.pump = pump
+        self.display = display
         self.treadmill = False
         self.event_list = deque()
         self.visualstim_go = GratingStimulusPort(stimulus_config.go, display)
