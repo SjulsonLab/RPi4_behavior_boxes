@@ -17,6 +17,9 @@ dependencies = [
 [dependency-groups]
 dev = ["pytest>=8.0"]
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
 [tool.setuptools]
 packages = ["gonogo_pi5"]
 py-modules = ["go_nogo_firstrule", "go_nogo_reversal"]
