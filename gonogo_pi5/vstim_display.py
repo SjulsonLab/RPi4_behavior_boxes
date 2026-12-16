@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+import threading
 
 import numpy as np
 
@@ -183,6 +184,122 @@ def run_display_grating_smoke(config_path, stimulus="go"):
         "actual_temporal_frequency_hz": description.actual_temporal_frequency_hz,
         "frame_count": result.get("completed_frame_count"),
     }
+
+
+class SuiteKmsGratingService:
+    """Present task gratings asynchronously through the suite-owned KMS API.
+
+    ``present_grating`` starts the blocking KMS sequence on a worker thread so
+    the task can start its audio cue at the same time. ``stop`` waits for an
+    active fixed-length sequence to finish and re-raises any display error.
+    The native sequence API does not provide mid-sequence cancellation.
+    """
+
+    def __init__(self, config):
+        self.config = config
+        if config.display.backend != "kms":
+            raise ValueError("task grating presenter requires a KMS display profile")
+        if not config.photodiode.enabled:
+            raise ValueError("task grating presenter requires the photodiode patch")
+        if config.display.pixel_format != "RGB565":
+            raise ValueError("task grating presenter currently supports RGB565")
+        self._lock = threading.RLock()
+        self._thread = None
+        self._error = None
+        self._result = None
+        self._sequence_number = 0
+
+    def present_grating(self, spec):
+        """Start one grating sequence and return its worker thread."""
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                raise RuntimeError("a grating sequence is already active")
+            if self._error is not None:
+                raise RuntimeError(f"previous grating sequence failed: {self._error}") from self._error
+            self._sequence_number += 1
+            angle = int(spec.angle_deg)
+            task_stimulus = "go" if angle == 90 else "nogo" if angle == 180 else f"angle-{angle}"
+            sequence_id = f"gonogo-{task_stimulus}-{self._sequence_number}"
+            self._result = None
+            self._thread = threading.Thread(
+                target=self._present,
+                args=(spec, sequence_id),
+                name="pi5-kms-grating",
+                daemon=True,
+            )
+            self._thread.start()
+            return self._thread
+
+    def _present(self, spec, sequence_id):
+        backend = None
+        try:
+            from rpi_vstim.display.kms import KmsDisplayBackend
+            from rpi_vstim.display.photodiode import PhotodiodePatch
+            from rpi_vstim.display.transport import DisplaySequenceFrame, DisplaySequenceMetadata
+
+            display = self.config.display
+            patch_config = self.config.photodiode
+            photodiode = PhotodiodePatch(
+                patch_config.corner,
+                patch_config.size_px,
+                patch_config.on_value,
+                patch_config.off_value,
+            )
+            geometry = GratingGeometry(
+                display.physical_width_cm,
+                display.physical_height_cm,
+                display.eye_distance_cm,
+            )
+            renderer = GratingRenderer(
+                display.width_px,
+                display.height_px,
+                display.refresh_hz,
+                geometry,
+            )
+            backend = KmsDisplayBackend(photodiode=photodiode)
+            backend.open(display)
+            frame_factory = make_vstim_frame_factory(
+                sequence_id,
+                DisplaySequenceFrame,
+                DisplaySequenceMetadata,
+                width_px=display.width_px,
+                height_px=display.height_px,
+                photodiode=photodiode,
+            )
+            frames = (
+                frame_factory(index, payload)
+                for index, payload in enumerate(renderer.iter_rgb565_frames(spec))
+            )
+            result = backend.present_sequence(frames)
+            with self._lock:
+                self._result = {
+                    **renderer.describe(spec).__dict__,
+                    "completed_frame_count": result.get("completed_frame_count"),
+                    "sequence_id": sequence_id,
+                }
+        except BaseException as error:
+            with self._lock:
+                self._error = error
+        finally:
+            if backend is not None:
+                backend.close()
+
+    def stop(self, timeout_s=15.0):
+        """Wait for an active sequence and propagate worker failures."""
+        with self._lock:
+            thread = self._thread
+        if thread is not None:
+            thread.join(timeout_s)
+            if thread.is_alive():
+                raise TimeoutError("KMS grating sequence did not finish before cleanup timeout")
+        with self._lock:
+            if self._error is not None:
+                raise RuntimeError(f"KMS grating sequence failed: {self._error}") from self._error
+
+    def last_result(self):
+        """Return the most recently completed frame summary, if available."""
+        with self._lock:
+            return None if self._result is None else dict(self._result)
 
 
 def main(argv=None):

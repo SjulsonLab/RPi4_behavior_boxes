@@ -97,6 +97,22 @@ class Pi5BehaviorBoxTests(unittest.TestCase):
             output.close()
         self.assertEqual(future.result(), "buzz")
 
+    def test_async_audio_close_surfaces_playback_failure(self):
+        class FailedAudio:
+            def play(self, _clip_name):
+                raise RuntimeError("speaker disconnected")
+
+            def close(self):
+                self.closed = True
+
+        audio = FailedAudio()
+        output = AsyncAudioOutput(audio)
+        future = output.play("buzz")
+        with self.assertRaisesRegex(RuntimeError, "audio playback failed"):
+            output.close()
+        self.assertTrue(audio.closed)
+        self.assertTrue(future.done())
+
 
 if __name__ == "__main__":
     unittest.main()

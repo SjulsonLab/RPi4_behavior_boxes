@@ -30,13 +30,16 @@ class AsyncAudioOutput:
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pi5-audio")
         self._lock = threading.Lock()
         self._closed = False
+        self._futures = []
 
     def play(self, clip_name):
         """Queue one preloaded str clip name and return Future without waiting."""
         with self._lock:
             if self._closed:
                 raise RuntimeError("audio output is closed")
-            return self._executor.submit(self._audio_output.play, clip_name)
+            future = self._executor.submit(self._audio_output.play, clip_name)
+            self._futures.append(future)
+            return future
 
     def close(self):
         """Wait for queued playback to finish, then close the session audio service.
@@ -47,8 +50,24 @@ class AsyncAudioOutput:
             if self._closed:
                 return
             self._closed = True
+            futures = tuple(self._futures)
         self._executor.shutdown(wait=True, cancel_futures=False)
-        self._audio_output.close()
+        playback_error = None
+        for future in futures:
+            try:
+                future.result()
+            except BaseException as error:  # Preserve worker failures for the task owner.
+                if playback_error is None:
+                    playback_error = error
+        close_error = None
+        try:
+            self._audio_output.close()
+        except BaseException as error:
+            close_error = error
+        if playback_error is not None:
+            raise RuntimeError(f"audio playback failed: {playback_error}") from playback_error
+        if close_error is not None:
+            raise RuntimeError(f"audio service close failed: {close_error}") from close_error
 
 
 class GratingStimulusPort:

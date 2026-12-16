@@ -64,6 +64,25 @@ python -m gonogo_pi5.vstim_display \
 ```
 
 Use `--stimulus nogo` to show the NoGo grating. Configure actual display
-geometry, then measure frame continuity and visual onset. The full task still
-needs its Pi 5 launcher, audio device, lick inputs, session/camera services and
-bench-validated reward and shutdown behavior before an animal run.
+geometry, then measure frame continuity and visual onset.
+
+### One-trial bench run
+
+`gonogo_pi5.bench` runs one task trial with the real KMS display and preloaded
+USB audio. It uses a simulated left lick when requested, a no-op video service,
+and `BenchPump`, which records reward and vacuum requests without opening GPIO.
+This is for a no-animal bench check; it does not test the physical lick, pump,
+vacuum, camera, or monitor integrations and does not create an experimental
+session.
+
+```sh
+uv run python -m gonogo_pi5.bench \
+  --display-config ~/rpi_vstim_suite/config/rigs/pi5_natural_image_demo.example.toml \
+  --audio-config ~/rpi_vstim_suite/config/rigs/pi5_audio_pilot.example.toml \
+  --stimulus go
+```
+
+Run `--stimulus nogo` for NoGo. Add `--simulate-left-lick` to insert one
+synthetic left lick during the response window. Reward and vacuum requests
+remain logged only. This command does not make the task ready for animal
+sessions.

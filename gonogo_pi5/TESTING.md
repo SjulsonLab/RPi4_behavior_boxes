@@ -1,10 +1,11 @@
 # Pi 5 Go/NoGo staged test plan
 
 This branch is isolated from the working Pi 4 checkout. Its fake-service tests
-do not access GPIO, a display, speakers, or a camera. A display-only grating
-smoke is available. It does not launch the task or access other hardware. The
-full task still needs its Pi 5 launcher, audio device, lick inputs, and
-session/camera services before an animal session.
+do not access GPIO, a display, speakers, or a camera. A one-trial bench runner
+can use the real display and speakers while simulating lick input and keeping
+reward/vacuum requests non-actuating. Animal sessions still require physical
+lick inputs, approved output wiring, session/camera services, and monitor
+integration.
 
 ## 1. Keep the Pi 4 checkout untouched
 
@@ -90,7 +91,28 @@ services. A physical audio pilot also requires a detected USB audio adapter and
 speaker. Exercise lick inputs, reward outputs, camera/session binding, and
 emergency cleanup only after the launcher and service wiring are ready.
 
-## 6. Exercise the monitor process protocol
+## 6. Run one task trial on the rig without an animal
+
+This bench run opens the real KMS display and preloaded USB audio device. It
+does not open GPIO, activate reward or vacuum, start cameras, or create an
+experimental session. Pump requests are logged in the JSON result. Without
+`--simulate-left-lick`, Go should finish as a miss and NoGo as a correct
+reject. The synthetic lick option exercises the response branch and logs any
+would-be reward request without actuating it.
+
+```sh
+uv run python -m gonogo_pi5.bench \
+  --display-config ~/rpi_vstim_suite/config/rigs/pi5_natural_image_demo.example.toml \
+  --audio-config ~/rpi_vstim_suite/config/rigs/pi5_audio_pilot.example.toml \
+  --stimulus go
+```
+
+Repeat with `--stimulus nogo`. To exercise the synthetic lick branch, add
+`--simulate-left-lick` to either command. Confirm the displayed grating,
+audible cue, completion status, and output request log. Stop with Ctrl+C if
+the display or sound does not behave as expected.
+
+## 7. Exercise the monitor process protocol
 
 Run the fake-backed Unix JSON v1 tests. Verify `status`, `start`, `stop`, and
 `abort`, response `request_id` echoing, terminal state persistence, and cleanup
@@ -100,5 +122,5 @@ compose `ProcessTaskRuntime` with the approved session runner and service
 factories before the GUI can launch a real task.
 
 Only proceed to an animal session after the lab accepts the display/audio
-measurements, GPIO wiring/polarity, reward calibration, session records, and
-monitor integration.
+measurements, physical lick inputs, GPIO wiring/polarity, reward calibration,
+session records, and monitor integration.
