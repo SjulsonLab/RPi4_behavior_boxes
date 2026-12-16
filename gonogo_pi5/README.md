@@ -37,8 +37,9 @@ passing it to `Pi5BehaviorBox`. Missing pin, active logic level, or explicit
 bench approval blocks the reward/vacuum call. This gate does not initialize
 GPIO or choose any wire mapping. The legacy task asks for six short reward
 pulses. The lab must confirm the pulse pattern against Pi 5 hardware, pin
-assignment, polarity and delivered volume before approving the config. Camera
-recording and session data paths also require a rig-specific service adapter.
+assignment, polarity and delivered volume before approving the config.
+Production camera recording and scientific session data paths still require
+the lab's session runner and approved rig configuration.
 
 ## Setup and checks
 
@@ -69,11 +70,12 @@ geometry, then measure frame continuity and visual onset.
 ### One-trial bench run
 
 `gonogo_pi5.bench` runs one task trial with the real KMS display and preloaded
-USB audio. It uses a simulated left lick when requested, a no-op video service,
-and `BenchPump`, which records reward and vacuum requests without opening GPIO.
-This is for a no-animal bench check; it does not test the physical lick, pump,
-vacuum, camera, or monitor integrations and does not create an experimental
-session.
+USB audio. It uses a simulated left lick when requested and `BenchPump`, which
+records reward and vacuum requests without opening GPIO. By default video is a
+no-op; pass `--record-cameras` to record configured cameras through the VStim
+suite into a unique temporary bench directory. The camera option reads only
+the rig camera identities and does not use natural-image stimuli. This remains
+a no-animal bench check and does not create an experimental session.
 
 ```sh
 uv run python -m gonogo_pi5.bench \

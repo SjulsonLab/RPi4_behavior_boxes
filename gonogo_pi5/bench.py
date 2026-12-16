@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from .adapters import AsyncAudioOutput, Pi5BehaviorBox
+from .camera import SuiteCameraRecorder
 from .stimulus_config import DEFAULT_CONFIG
 
 
@@ -114,11 +115,17 @@ def run_hardware_bench_trial(
     stimulus="go",
     task_rule="first-rule",
     simulate_left_lick=False,
+    record_cameras=False,
+    camera_config_path=None,
+    camera_output_root=Path("/tmp/rpi-gonogo-camera-bench"),
 ):
     """Run one physical display/audio trial with simulated input and no GPIO.
 
     The VStim suite owns KMS display and preloaded audio. Pump calls are
-    captured by ``BenchPump`` and cameras are intentionally not started.
+    captured by ``BenchPump``. When requested, cameras record to a unique
+    non-experimental bench directory through the VStim camera supervisor.
+    The rig profile is read only for camera identities; no natural images are
+    loaded or presented.
     """
     try:
         from rpi_vstim.audio import SoundDeviceAudio, load_pilot_clips
@@ -149,15 +156,23 @@ def run_hardware_bench_trial(
     audio_output = None
     display = None
     box = None
+    camera_recorder = None
     try:
         audio_backend.prepare(clips, gains_db)
         audio_output = AsyncAudioOutput(audio_backend)
         display = SuiteKmsGratingService(display_config)
+        video = BenchVideo()
+        if record_cameras:
+            camera_recorder = SuiteCameraRecorder(
+                camera_config_path or display_config_path,
+                camera_output_root,
+            )
+            video = camera_recorder
         box = Pi5BehaviorBox(
             pump=BenchPump(),
             display=display,
             audio=audio_output,
-            video=BenchVideo(),
+            video=video,
             stimulus_config=DEFAULT_CONFIG,
         )
         result = run_single_trial(
@@ -175,6 +190,19 @@ def run_hardware_bench_trial(
         diagnostics = audio_backend.diagnostics()
         result["audio"] = diagnostics
         result["display"] = display.last_result()
+        if camera_recorder is not None:
+            result["cameras"] = camera_recorder.statuses
+            result["camera_session_root"] = str(camera_recorder.session_root)
+            failed_required_camera = any(
+                camera.get("required", True)
+                and (
+                    str(camera.get("state", "")).lower() != "completed"
+                    or camera.get("exit_status") != 0
+                    or camera.get("verification_state") != "recorded"
+                )
+                for camera in camera_recorder.statuses
+            )
+            result["camera_recording_status"] = "failed" if failed_required_camera else "complete"
         if diagnostics["missed_requests"] or diagnostics["callback_status_errors"]:
             raise RuntimeError(f"audio diagnostics reported an error: {diagnostics}")
         return result
@@ -207,6 +235,22 @@ def main(argv=None):
         action="store_true",
         help="insert one synthetic left lick during the task response window",
     )
+    parser.add_argument(
+        "--record-cameras",
+        action="store_true",
+        help="record configured cameras using the VStim profile; no natural images are used",
+    )
+    parser.add_argument(
+        "--camera-config",
+        type=Path,
+        help="VStim rig profile with camera identities (defaults to --display-config)",
+    )
+    parser.add_argument(
+        "--camera-output-root",
+        type=Path,
+        default=Path("/tmp/rpi-gonogo-camera-bench"),
+        help="directory for disposable camera bench recordings",
+    )
     args = parser.parse_args(argv)
     result = run_hardware_bench_trial(
         display_config_path=args.display_config.expanduser(),
@@ -214,9 +258,12 @@ def main(argv=None):
         stimulus=args.stimulus,
         task_rule=args.task_rule,
         simulate_left_lick=args.simulate_left_lick,
+        record_cameras=args.record_cameras,
+        camera_config_path=args.camera_config.expanduser() if args.camera_config else None,
+        camera_output_root=args.camera_output_root.expanduser(),
     )
     print(json.dumps(result, indent=2, sort_keys=True))
-    return 0
+    return 1 if result.get("camera_recording_status") == "failed" else 0
 
 
 if __name__ == "__main__":

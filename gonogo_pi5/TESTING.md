@@ -94,8 +94,8 @@ emergency cleanup only after the launcher and service wiring are ready.
 ## 6. Run one task trial on the rig without an animal
 
 This bench run opens the real KMS display and preloaded USB audio device. It
-does not open GPIO, activate reward or vacuum, start cameras, or create an
-experimental session. Pump requests are logged in the JSON result. Without
+does not open GPIO, activate reward or vacuum, or create an experimental
+session. Pump requests are logged in the JSON result. Without
 `--simulate-left-lick`, Go should finish as a miss and NoGo as a correct
 reject. The synthetic lick option exercises the response branch and logs any
 would-be reward request without actuating it.
@@ -111,6 +111,30 @@ Repeat with `--stimulus nogo`. To exercise the synthetic lick branch, add
 `--simulate-left-lick` to either command. Confirm the displayed grating,
 audible cue, completion status, and output request log. Stop with Ctrl+C if
 the display or sound does not behave as expected.
+
+### Add both cameras to the no-animal bench run
+
+The rig profile also contains stable camera topology identities.
+`--record-cameras` reads those identities only; it does not load natural-image
+assets or run a natural-image protocol. Camera capture starts before the
+Go/NoGo trial and stops during task cleanup. Each MP4 and the VStim camera
+manifest are written below a unique directory in
+`/tmp/rpi-gonogo-camera-bench` by default. This is disposable bench output,
+not an experimental session or a destination for animal recordings.
+
+```sh
+uv run python -m gonogo_pi5.bench \
+  --display-config ~/rpi_vstim_suite/config/rigs/pi5_natural_image_demo.example.toml \
+  --audio-config ~/rpi_vstim_suite/config/rigs/pi5_audio_pilot.example.toml \
+  --stimulus go \
+  --record-cameras
+```
+
+The JSON result lists resolved identities, recording paths, and post-stop
+verification state. A missing required camera or failed MP4 verification
+produces `camera_recording_status: failed` and a nonzero exit status. SSH
+preview is not requested, so the command records without opening preview
+windows.
 
 ## 7. Exercise the monitor process protocol
 
