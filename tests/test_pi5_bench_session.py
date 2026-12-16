@@ -85,7 +85,7 @@ def test_smoke_session_runs_all_outcomes_with_one_session_lifecycle():
     assert [trial["simulated_left_lick"] for trial in result["trials"]] == [True, False, False, True]
     assert box.video_starts == 1
     assert box.video_stops == 1
-    assert result["pump_requests"] == [("1", 0.03, 0.01, 6), ("1", 0.03, 0.01, 6)]
+    assert result["pump_requests"] == [("1", 0.03, 0.01, 6), ("vacuum", 0.1, 0.1, 1)]
     assert box.pump.hardware_accessed is False
 
 

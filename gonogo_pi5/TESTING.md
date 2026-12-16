@@ -136,6 +136,24 @@ produces `camera_recording_status: failed` and a nonzero exit status. SSH
 preview is not requested, so the command records without opening preview
 windows.
 
+### Run all four outcomes in one bounded smoke session
+
+This runs the actual first-rule task state machine across four ordered trials
+with one session start/stop and one continuous camera recording. Licks are
+simulated, while reward and vacuum remain intercepted by `BenchPump`.
+
+```sh
+uv run python -m gonogo_pi5.bench \
+  --display-config ~/rpi_vstim_suite/config/rigs/pi5_natural_image_demo.example.toml \
+  --audio-config ~/rpi_vstim_suite/config/rigs/pi5_audio_pilot.example.toml \
+  --session-matrix \
+  --record-cameras
+```
+
+The expected trial outcomes are `1, 2, 3, 4` in order. This confirms repeated
+task-state and camera lifecycle handling, but does not invoke the original
+randomized session schedule or create scientific session data.
+
 ## 7. Exercise the monitor process protocol
 
 Run the fake-backed Unix JSON v1 tests. Verify `status`, `start`, `stop`, and
